@@ -364,6 +364,9 @@
         let rainScore = 0;
         let rainHearts = 5;
         let currentTargetWord = null;
+        let rainQueue = [];
+        let wrongWords = [];
+        let solvedWords = [];
 
         let cardRecords = JSON.parse(localStorage.getItem('cardRecords')) || [];
         let rainRecords = JSON.parse(localStorage.getItem('rainRecords')) || [];
@@ -626,30 +629,38 @@
             document.getElementById('success-screen').style.display = 'none';
             document.getElementById('game-board').style.display = 'none';
             document.getElementById('game-timer-display').style.display = 'none';
-            
+
             currentGameMode = 'rain';
-            document.getElementById('game-mode-title').innerText = `[활동 2 복습] 떨어지는 단어의 뜻을 바닥에서 선택하세요!`;
+            document.getElementById('game-mode-title').innerText = `[활동 2 복습] 모든 단어를 맞춰보세요!`;
             document.getElementById('rain-game-space').style.display = 'block';
             document.getElementById('rain-answers').style.display = 'flex';
 
             rainScore = 0;
             rainHearts = 5;
-            updateStatusUI();
 
-            const currentItems = [...dataset[currentStage]];
+            rainQueue = [...dataset[currentStage]];
+            rainQueue.sort(() => Math.random() - 0.5);
+            wrongWords = [];
+            solvedWords = [];
+
+            updateStatusUI();
+            drawAnswerButtons();
+            spawnRaindrop();
+        }
+
+        function drawAnswerButtons() {
             const answerArea = document.getElementById('rain-answers');
             answerArea.innerHTML = '';
-            
-            currentItems.forEach(item => {
+
+            dataset[currentStage]
+            .filter(item => !solvedWords.includes(item.id))
+            .forEach(item => {
                 const btn = document.createElement('button');
                 btn.classList.add('rain-ans-btn');
                 btn.innerText = item.kor;
-                btn.addEventListener('click', () => checkRainAnswer(item.kor));
+                btn.onclick = () => checkRainAnswer(item);
                 answerArea.appendChild(btn);
             });
-
-            spawnRaindrop();
-            rainInterval = setInterval(spawnRaindrop, 8500);
         }
 
         function spawnRaindrop() {
@@ -658,45 +669,63 @@
             const oldDrop = document.querySelector('.raindrop');
             if (oldDrop) oldDrop.remove();
 
-            const currentItems = dataset[currentStage];
-            const randomItem = currentItems[Math.floor(Math.random() * currentItems.length)];
-            currentTargetWord = randomItem;
+            if (rainQueue.length === 0) {
+                if (wrongWords.length === 0) {
+                    saveRainRecord();
+                    setTimeout(showStageClearPopup, 500);
+                    return;
+                }
+                rainQueue = [...wrongWords];
+                wrongWords = [];
+            }
+
+            currentTargetWord = rainQueue.shift();
 
             const drop = document.createElement('div');
             drop.classList.add('raindrop');
-            drop.innerText = randomItem.eng;
+            drop.innerText = currentTargetWord.eng;
             drop.style.left = Math.floor(Math.random() * 380) + 30 + 'px';
-            
-            speakWord(randomItem.eng);
+
+            speakWord(currentTargetWord.eng);
             document.getElementById('rain-game-space').appendChild(drop);
 
             drop.addEventListener('animationend', () => {
                 drop.remove();
+                if (!wrongWords.some(w => w.id === currentTargetWord.id)) {
+                    wrongWords.push(currentTargetWord);
+                }
                 playSoundEffect('fail');
                 decreaseHeart();
             });
         }
 
-        function checkRainAnswer(selectedKor) {
+        function checkRainAnswer(selectedItem) {
             if (currentGameMode !== 'rain' || !currentTargetWord) return;
 
             const drop = document.querySelector('.raindrop');
-            if (selectedKor === currentTargetWord.kor) {
-                if(drop) drop.remove();
-                rainScore++;
-                updateStatusUI();
-                speakWord("Right!");
 
-                if (rainScore >= 5) {
-                    clearInterval(rainInterval);
-                    saveRainRecord();
-                    setTimeout(showStageClearPopup, 600);
-                } else {
-                    spawnRaindrop();
-                }
+            if (selectedItem.id === currentTargetWord.id) {
+
+                if (drop) drop.remove();
+
+                rainScore++;
+                solvedWords.push(currentTargetWord.id);
+
+                updateStatusUI();
+                drawAnswerButtons();
+
+                speakWord("Right!");
+                spawnRaindrop();
+
             } else {
+
                 playSoundEffect('fail');
                 speakWord("No");
+
+                if (!wrongWords.some(w => w.id === currentTargetWord.id)) {
+                    wrongWords.push(currentTargetWord);
+                }
+
                 decreaseHeart();
             }
         }
@@ -724,7 +753,7 @@
         }
 
         function updateStatusUI() {
-            document.getElementById('score-bucket').innerText = `💧 모은 빗방울: ${rainScore} / 5`;
+            document.getElementById('score-bucket').innerText = `💧 맞춘 단어: ${rainScore} / ${dataset[currentStage].length}`;
             let heartStr = '';
             for(let i=0; i<5; i++) { heartStr += (i < rainHearts) ? '❤️' : '🤍'; }
             document.getElementById('heart-container').innerText = heartStr;
